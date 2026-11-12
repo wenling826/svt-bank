@@ -70,7 +70,7 @@
 </head>
 <body>
 
-<div class="header"><h1>💎 <span id="header-year">2026</span> SVT Dream Bank</h1></div>
+<div class="header"><h1>💎 SVT Dream Bank</h1></div>
 <div class="year-bar"><label for="year-select">年度</label><select id="year-select" onchange="selectYear(this.value)"></select><button onclick="addYear()">＋ 新年度</button></div>
 
 <div class="top-card">
@@ -171,7 +171,7 @@
         return {income:income,expense:expense,opening:opening,net:income-expense,balance:opening+income-expense,count:count};
     }
     function availableYears() { return [...new Set([2026,2027,selectedYear,...(state.years||[]),...Object.keys(state.allLogs).map(dateYear),...state.concertLogs.map(concertYear)])].filter(y=>Number.isInteger(y)&&y>=2000&&y<=9999).sort((a,b)=>a-b); }
-    function renderYears() { document.getElementById('year-select').innerHTML=availableYears().map(y=>'<option value="'+y+'"'+(y===selectedYear?' selected':'')+'>'+y+'</option>').join('');document.getElementById('header-year').innerText=selectedYear;document.getElementById('dateInput').min=selectedYear+'-01-01';document.getElementById('dateInput').max=selectedYear+'-12-31'; }
+    function renderYears() { document.getElementById('year-select').innerHTML=availableYears().map(y=>'<option value="'+y+'"'+(y===selectedYear?' selected':'')+'>'+y+'</option>').join('');document.getElementById('dateInput').min=selectedYear+'-01-01';document.getElementById('dateInput').max=selectedYear+'-12-31'; }
     function selectYear(value) { selectedYear=Number(value); var today=localDate();state.currentDate=dateYear(today)===selectedYear?today:selectedYear+'-01-01';cancelEditC();refresh();renderC(); }
     function addYear() { var next=Math.max(...availableYears())+1;if(next>9999)return;state.years=state.years||[];state.years.push(next);selectYear(next); }
     function renderSummary() {
