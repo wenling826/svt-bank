@@ -57,15 +57,25 @@
         .f-off { background: white; border: 1.5px solid var(--serenity); color: var(--serenity); }
 
         .hidden { display: none !important; }
+        .year-bar { display:flex; align-items:center; justify-content:center; gap:12px; padding:15px; }
+        .year-bar select, .year-bar button { padding:10px; border:1px solid var(--serenity); border-radius:12px; background:white; color:#555; font:inherit; }
+        .summary-grid { display:grid; grid-template-columns:1fr 1fr; gap:12px; }
+        .summary-stat { background:#faf7fc; border-radius:15px; padding:16px; }
+        .summary-stat span { display:block; font-size:12px; color:#777; }
+        .summary-stat strong { display:block; margin-top:8px; font-size:23px; color:#bd5781; overflow-wrap:anywhere; }
+        .summary-note { font-size:12px; color:#777; line-height:1.8; }
+        .footer { gap:6px; }.f-btn { font-size:13px; padding:16px 4px; }
+        .backup-actions { display:flex; gap:10px; flex-wrap:wrap; margin-top:15px; }
     </style>
 </head>
 <body>
 
-<div class="header"><h1>💎 2026 SVT Dream Bank</h1></div>
+<div class="header"><h1>💎 <span id="header-year">2026</span> SVT Dream Bank</h1></div>
+<div class="year-bar"><label for="year-select">年度</label><select id="year-select" onchange="selectYear(this.value)"></select><button onclick="addYear()">＋ 新年度</button></div>
 
 <div class="top-card">
     <input type="date" id="dateInput" onchange="changeDate()">
-    <div class="total-val">$<span id="money">0</span></div>
+    <div><small style="color:#888">年度期末餘額（含結轉）</small><div class="total-val">$<span id="money">0</span></div></div>
 </div>
 
 <div id="save-page">
@@ -125,9 +135,14 @@
     <div id="c-list"></div>
 </div>
 
+<div id="summary-page" class="hidden">
+    <div class="card"><h2 id="summary-title" style="font-size:20px">年度總結</h2><div id="summary-stats" class="summary-grid"></div><p id="summary-detail" class="summary-note"></p><p class="summary-note">存款依記錄日期統計；演唱會花費包含票價與手續費，依購票日期歸年。缺購票日期時以活動日期計算；兩者皆缺的舊紀錄歸入 2026 年。年度結轉即時計算，修改舊年度也會同步更新後續餘額。</p><p id="undated-note" class="summary-note"></p></div>
+    <div class="card"><h3>💎 一路存到下一場</h3><div id="lifetime-stats" class="summary-note"></div><div class="backup-actions"><button class="btn" onclick="exportBackup()">下載全部年度備份</button><label class="btn" style="cursor:pointer">匯入備份<input type="file" accept=".json,application/json" onchange="importBackup(this)" hidden></label></div><p class="summary-note">資料只存在目前瀏覽器，不會上傳 GitHub。換手機、清除瀏覽器或更新前，記得下載備份。</p><p id="storage-status" class="summary-note" role="status"></p></div>
+</div>
 <div class="footer">
     <button id="n1" class="f-btn f-on" onclick="tab(1)">💰 存錢</button>
     <button id="n2" class="f-btn f-off" onclick="tab(2)">🎟️ 演唱會記錄</button>
+    <button id="n3" class="f-btn f-off" onclick="tab(3)">📊 年度總結</button>
 </div>
 
 <script>
@@ -145,20 +160,36 @@
     ];
 
     var editingConcertId = null;
+    var selectedYear = 2026;
+    function localDate() { var d=new Date(); return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0'); }
+    function dateYear(date) { return /^\d{4}-\d{2}-\d{2}$/.test(date || '') ? Number(date.slice(0,4)) : null; }
+    function concertYear(c) { return dateYear(c.buyDate) || dateYear(c.eventDate) || c.recordYear || 2026; }
+    function yearStats(year) {
+        var income=0, expense=0, opening=0, count=0;
+        Object.entries(state.allLogs).forEach(([date,logs])=>{var y=dateYear(date); logs.forEach(l=>{var amount=Number(l.amt)||0;if(y===year) income+=amount; else if(y && y<year) opening+=amount;});});
+        state.concertLogs.forEach(c=>{var y=concertYear(c),amount=Number(c.totalCost)||0;if(y===year){expense+=amount;count++;}else if(y<year)opening-=amount;});
+        return {income:income,expense:expense,opening:opening,net:income-expense,balance:opening+income-expense,count:count};
+    }
+    function availableYears() { return [...new Set([2026,2027,selectedYear,...(state.years||[]),...Object.keys(state.allLogs).map(dateYear),...state.concertLogs.map(concertYear)])].filter(y=>Number.isInteger(y)&&y>=2000&&y<=9999).sort((a,b)=>a-b); }
+    function renderYears() { document.getElementById('year-select').innerHTML=availableYears().map(y=>'<option value="'+y+'"'+(y===selectedYear?' selected':'')+'>'+y+'</option>').join('');document.getElementById('header-year').innerText=selectedYear;document.getElementById('dateInput').min=selectedYear+'-01-01';document.getElementById('dateInput').max=selectedYear+'-12-31'; }
+    function selectYear(value) { selectedYear=Number(value); var today=localDate();state.currentDate=dateYear(today)===selectedYear?today:selectedYear+'-01-01';cancelEditC();refresh();renderC(); }
+    function addYear() { var next=Math.max(...availableYears())+1;if(next>9999)return;state.years=state.years||[];state.years.push(next);selectYear(next); }
+    function renderSummary() {
+        var s=yearStats(selectedYear),fmt=n=>'$'+n.toLocaleString();
+        document.getElementById('summary-title').innerText='📊 '+selectedYear+' 年度總結';
+        document.getElementById('summary-stats').innerHTML=[['本年總存入',s.income],['演唱會總花費',s.expense],['前期結轉',s.opening],['年度期末餘額',s.balance]].map(([label,value])=>'<div class="summary-stat"><span>'+label+'</span><strong>'+fmt(value)+'</strong></div>').join('');
+        document.getElementById('summary-detail').innerText='本年收支：'+fmt(s.net)+' · 共 '+s.count+' 筆演唱會支出。期末餘額 = 前期結轉 + 本年存入 − 本年花費。';
+        var unknown=state.concertLogs.filter(c=>!dateYear(c.buyDate)&&!dateYear(c.eventDate)&&concertYear(c)===selectedYear).length;
+        document.getElementById('undated-note').innerText=unknown?'本年度有 '+unknown+' 筆無日期演唱會紀錄，請至演唱會記錄補上購票日期。':'';
+        var allIncome=Object.values(state.allLogs).flat().reduce((sum,l)=>sum+(Number(l.amt)||0),0),allExpense=state.concertLogs.reduce((sum,c)=>sum+(Number(c.totalCost)||0),0);
+        document.getElementById('lifetime-stats').innerText='歷年共存入 '+fmt(allIncome)+' ｜ 演唱會總花費 '+fmt(allExpense)+' ｜ 目前總餘額 '+fmt(allIncome-allExpense);
+    }
+    function exportBackup() { var url=URL.createObjectURL(new Blob([JSON.stringify(state,null,2)],{type:'application/json'})),a=document.createElement('a');a.href=url;a.download='SVT-Dream-Bank-all-years-'+localDate()+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000); }
+    async function importBackup(input) { try { if(!input.files[0])return;var data=JSON.parse(await input.files[0].text());if(!data||!data.allLogs||Array.isArray(data.allLogs)||typeof data.allLogs!=='object'||!Array.isArray(data.concertLogs)||!Object.entries(data.allLogs).every(([d,logs])=>dateYear(d)&&Array.isArray(logs)&&logs.every(l=>l&&Number.isFinite(l.amt)&&typeof l.text==='string'&&Number.isFinite(l.id)))||!data.concertLogs.every(c=>c&&Number.isFinite(c.id)&&typeof c.name==='string'&&Number.isFinite(c.totalCost)))throw Error();if(!confirm('匯入會取代全部年度資料，建議先下載現有備份。確定繼續？'))return;state={...data,years:Array.isArray(data.years)?data.years.filter(Number.isInteger):[],currentDate:selectedYear+'-01-01'};cancelEditC();refresh();renderC(); }catch(e){alert('無法讀取備份，請選擇本網站下載的有效 JSON 檔案。');}finally{input.value='';} }
 
     function tab(p) {
-        if(p===1) {
-            document.getElementById('save-page').classList.remove('hidden');
-            document.getElementById('concert-page').classList.add('hidden');
-            document.getElementById('n1').className='f-btn f-on';
-            document.getElementById('n2').className='f-btn f-off';
-        } else {
-            document.getElementById('save-page').classList.add('hidden');
-            document.getElementById('concert-page').classList.remove('hidden');
-            document.getElementById('n1').className='f-btn f-off';
-            document.getElementById('n2').className='f-btn f-on';
-            renderC();
-        }
+        ['save-page','concert-page','summary-page'].forEach((id,i)=>{document.getElementById(id).classList.toggle('hidden',p!==i+1);document.getElementById('n'+(i+1)).className=p===i+1?'f-btn f-on':'f-btn f-off';});
+        if(p===2)renderC();if(p===3)renderSummary();
     }
 
     function add(name, act, p) {
@@ -188,6 +219,10 @@
         var p = parseInt(document.getElementById('c-ticket').value) || 0;
         var f = parseInt(document.getElementById('c-fee').value) || 0;
         if(!name) return;
+        if(p<0||f<0)return alert('票價與手續費不可為負數。');
+        var buyDate=document.getElementById('c-buy-date').value;
+        if(!buyDate)return alert('請填寫購票日期，方便歸入正確年度。');
+        if(dateYear(buyDate)!==selectedYear)return alert('購票日期需屬於目前選擇的 '+selectedYear+' 年；跨年演出請依購票年度記錄。');
 
         if (editingConcertId) {
             var idx = state.concertLogs.findIndex(x => x.id === editingConcertId);
@@ -205,7 +240,7 @@
             state.concertLogs.push({
                 id: Date.now(), name: name, buyDate: document.getElementById('c-buy-date').value,
                 eventDate: document.getElementById('c-event-date').value, seat: document.getElementById('c-seat').value,
-                price: p, fee: f, totalCost: p + f
+                price: p, fee: f, totalCost: p + f, recordYear: selectedYear
             });
             resetCForm();
         }
@@ -253,7 +288,7 @@
 
     function renderC() {
         var h = "";
-        var sortedLogs = [...state.concertLogs].sort(function(a, b) {
+        var sortedLogs = state.concertLogs.filter(c=>concertYear(c)===selectedYear).sort(function(a, b) {
             var dateA = a.eventDate ? new Date(a.eventDate).getTime() : 0;
             var dateB = b.eventDate ? new Date(b.eventDate).getTime() : 0;
             return dateB - dateA; 
@@ -296,12 +331,13 @@
         state.concertLogs.forEach(c => exp += c.totalCost);
         state.total = inc - exp;
         document.getElementById('daySum').innerText = "今日小計: $" + dayTotal.toLocaleString();
-        localStorage.setItem('SVT_FINAL_STABLE_V1', JSON.stringify(state));
+        try { localStorage.setItem('SVT_FINAL_STABLE_V1', JSON.stringify(state));document.getElementById('storage-status').innerText=''; } catch(e) { document.getElementById('storage-status').innerText='儲存失敗，請立即下載備份，避免關閉後遺失資料。'; }
         updateUI();
     }
 
     function updateUI() {
-        document.getElementById('money').innerText = state.total.toLocaleString();
+        renderYears();renderSummary();
+        document.getElementById('money').innerText = yearStats(selectedYear).balance.toLocaleString();
         document.getElementById('dateInput').value = state.currentDate;
         var logs = state.allLogs[state.currentDate] || [];
         var h = "";
@@ -313,14 +349,14 @@
 
     function delL(id) { state.allLogs[state.currentDate] = state.allLogs[state.currentDate].filter(l => l.id !== id); refresh(); }
 
-    function changeDate() { state.currentDate = document.getElementById('dateInput').value; refresh(); }
+    function changeDate() { var date=document.getElementById('dateInput').value;if(dateYear(date)!==selectedYear){document.getElementById('dateInput').value=state.currentDate;return;}state.currentDate=date;refresh(); }
 
     window.onload = function() {
         var saved = localStorage.getItem('SVT_FINAL_STABLE_V1');
         if(saved) {
             state = JSON.parse(saved);
         }
-        state.currentDate = new Date().toISOString().split('T')[0];
+        state.currentDate = localDate();selectedYear=dateYear(state.currentDate);
         
         if(!state.concertLogs) state.concertLogs = [];
         var list = document.getElementById('m-list');
